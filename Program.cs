@@ -18,14 +18,17 @@ namespace IP2GeoLocation
             Application.Run(new Form1());
         }
 
-        public static DateTime GetLinkerTime(this Assembly assembly, TimeZoneInfo target = null)
+        public static DateTime GetLinkerTime(TimeZoneInfo target = null)
         {
-            var filePath = assembly.Location;
+            var filePath = Environment.ProcessPath;
+            if (string.IsNullOrEmpty(filePath))
+                throw new InvalidOperationException("Unable to determine the application executable path.");
+
             const int c_PeHeaderOffset = 60;
             const int c_LinkerTimestampOffset = 8;
             var buffer = new byte[2048];
             using (var stream = new FileStream(filePath, FileMode.Open, FileAccess.Read))
-                stream.Read(buffer, 0, 2048);
+                stream.ReadExactly(buffer);
 
             var offset = BitConverter.ToInt32(buffer, c_PeHeaderOffset);
             var secondsSince1970 = BitConverter.ToInt32(buffer, offset + c_LinkerTimestampOffset);

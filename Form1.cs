@@ -23,10 +23,7 @@ namespace IP2GeoLocation
         public Form1()
         {
             InitializeComponent();
-            if (!File.Exists(String.Concat(Application.ExecutablePath, ".config")))
-            {
-                l.CreateAppConfig();
-            }
+            l.EnsureAppConfig();
             comboBoxGames.Items.Clear();
             comboBoxGames.Items.AddRange(new string[] { "EA NHL", "Destiny 2", "Warframe", "PS4 Party", "Note5", "HTTPS" });
             comboBoxGames.SelectedIndex = 0;
@@ -34,7 +31,7 @@ namespace IP2GeoLocation
 
             this.Activated += new EventHandler(Form1_Activated);
             this.ListBoxIP.SelectedValueChanged += new EventHandler(ListBoxIP_SelectedValueChanged);
-            this.Closed += new EventHandler(Form1_Closed);
+            this.FormClosed += new FormClosedEventHandler(Form1_Closed);
 
             var tsMenuCopy = new ToolStripMenuItem { Text = "Copy to clipboard" };
             tsMenuCopy.Click += tsMenuCopy_Click;
@@ -51,13 +48,20 @@ namespace IP2GeoLocation
 
         private void Form1_Activated(object sender, EventArgs e)
         {
-            if (File.Exists(String.Concat(Application.ExecutablePath, ".config")))
+            if (File.Exists(Logic.ConfigFilePath))
             {
-                config = ConfigurationManager.OpenExeConfiguration(ConfigurationUserLevel.None);
+                config = Logic.OpenAppConfiguration();
                 sshServer = config.AppSettings.Settings["SSHserver"].Value;
                 sshPort = Int32.Parse(config.AppSettings.Settings["Port"].Value);
                 sshUser = config.AppSettings.Settings["User"].Value;
-                sshPass = Logic.ToInsecureString(Logic.DecryptString(config.AppSettings.Settings["Pass"].Value));
+                string encryptedPassword = config.AppSettings.Settings["Pass"].Value;
+                if (encryptedPassword == "secret-pass")
+                {
+                    encryptedPassword = string.Empty;
+                    config.AppSettings.Settings["Pass"].Value = encryptedPassword;
+                    config.Save(ConfigurationSaveMode.Modified);
+                }
+                sshPass = Logic.ToInsecureString(Logic.DecryptString(encryptedPassword));
             }
         }
 
@@ -106,8 +110,8 @@ namespace IP2GeoLocation
         {
             try
             {
-                client.Disconnect();
-                client.Dispose();
+                client?.Disconnect();
+                client?.Dispose();
             }
             catch { }
         }
@@ -143,11 +147,17 @@ namespace IP2GeoLocation
 
         private void ButtonConnect_Click(object sender, EventArgs e)
         {
+            if (string.IsNullOrEmpty(sshServer) || string.IsNullOrEmpty(sshUser) || string.IsNullOrEmpty(sshPass))
+            {
+                tsStatus.Text = "Connection failed: SSH configuration not loaded. Please check your config file.";
+                return;
+            }
+
             tsStatus.Text = "Connecting to " + sshServer;
-            client = new SshClient(sshServer, sshPort, sshUser, sshPass);
-            client.ConnectionInfo.Timeout = TimeSpan.FromMinutes(10);
             try
             {
+                client = new SshClient(sshServer, sshPort, sshUser, sshPass);
+                client.ConnectionInfo.Timeout = TimeSpan.FromMinutes(10);
                 client.Connect();
                 if (client.IsConnected)
                 {
@@ -175,11 +185,13 @@ namespace IP2GeoLocation
             lblTimer.Text = timerCounter.ToString();
         }
 
-        private void ListBoxIP_SelectedValueChanged(object sender, EventArgs e)
+        private async void ListBoxIP_SelectedValueChanged(object sender, EventArgs e)
         {
             ListBox lb = (ListBox)sender;
             string selectedItem = (string)lb.SelectedItem;
-            ipInfo = l.GetIpInfo(selectedItem);
+            ipInfo = await l.GetIpInfoAsync(selectedItem);
+            if (!String.Equals(lb.SelectedItem as string, selectedItem, StringComparison.Ordinal))
+                return;
 
             ListBoxGeo.Items.Clear();
             ListBoxGeo.Items.Add("IP................: " + ipInfo.IP);

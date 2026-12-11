@@ -66,6 +66,7 @@
             this.tbPassword.Name = "tbPassword";
             this.tbPassword.Size = new System.Drawing.Size(271, 20);
             this.tbPassword.TabIndex = 25;
+            this.tbPassword.UseSystemPasswordChar = true;
             // 
             // lbPassword
             // 

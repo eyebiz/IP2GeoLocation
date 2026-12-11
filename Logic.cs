@@ -1,21 +1,28 @@
-﻿using Newtonsoft.Json;
+﻿using System.Text.Json;
+using System.Text.Json.Serialization;
 using Renci.SshNet;
 using System;
 using System.Collections.Generic;
+using System.Configuration;
 using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net;
+using System.Net.Http;
 using System.Net.NetworkInformation;
 using System.Security;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 
 namespace IP2GeoLocation
 {
     class Logic
     {
+        public static string ConfigFilePath => Path.Combine(AppContext.BaseDirectory, "IP2GeoLocation.config");
+
+        private static readonly HttpClient httpClient = new HttpClient();
         static byte[] entropy = Encoding.Unicode.GetBytes("SaltMeUpForThisSoundsGood");
 
         public static string EncryptString(SecureString input)
@@ -29,18 +36,16 @@ namespace IP2GeoLocation
 
         public static SecureString DecryptString(string encryptedData)
         {
-            try
+            if (string.IsNullOrEmpty(encryptedData))
             {
-                byte[] decryptedData = ProtectedData.Unprotect(
-                    Convert.FromBase64String(encryptedData),
-                    entropy,
-                    DataProtectionScope.CurrentUser);
-                return ToSecureString(Encoding.Unicode.GetString(decryptedData));
+                return ToSecureString(string.Empty);
             }
-            catch
-            {
-                return new SecureString();
-            }
+
+            byte[] decryptedData = ProtectedData.Unprotect(
+                Convert.FromBase64String(encryptedData),
+                entropy,
+                DataProtectionScope.CurrentUser);
+            return ToSecureString(Encoding.Unicode.GetString(decryptedData));
         }
 
         public static SecureString ToSecureString(string input)
@@ -69,22 +74,57 @@ namespace IP2GeoLocation
             return returnValue;
         }
 
-        public void CreateAppConfig()
+        public static Configuration OpenAppConfiguration()
         {
+            var configFileMap = new ExeConfigurationFileMap { ExeConfigFilename = ConfigFilePath };
+            return ConfigurationManager.OpenMappedExeConfiguration(configFileMap, ConfigurationUserLevel.None);
+        }
+
+        public void EnsureAppConfig()
+        {
+            string previousConfigPath = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "IP2GeoLocation",
+                "IP2GeoLocation.config");
+
+            if (File.Exists(ConfigFilePath))
+            {
+                Configuration portableConfig = OpenAppConfiguration();
+                string portablePassword = portableConfig.AppSettings.Settings["Pass"].Value;
+                if (!string.IsNullOrEmpty(portablePassword) && portablePassword != "secret-pass")
+                {
+                    return;
+                }
+            }
+
+            if (File.Exists(previousConfigPath))
+            {
+                var previousConfigMap = new ExeConfigurationFileMap { ExeConfigFilename = previousConfigPath };
+                Configuration previousConfig = ConfigurationManager.OpenMappedExeConfiguration(previousConfigMap, ConfigurationUserLevel.None);
+                string previousPassword = previousConfig.AppSettings.Settings["Pass"].Value;
+                if (!string.IsNullOrEmpty(previousPassword) && previousPassword != "secret-pass")
+                {
+                    File.Copy(previousConfigPath, ConfigFilePath, true);
+                    return;
+                }
+            }
+
+            if (File.Exists(ConfigFilePath))
+            {
+                return;
+            }
+
             StringBuilder sb = new StringBuilder();
             sb.AppendLine("<?xml version=\"1.0\" encoding=\"utf-8\" ?>");
             sb.AppendLine("<configuration>");
-            sb.AppendLine("  <startup>");
-            sb.AppendLine("    <supportedRuntime version=\"v4.0\" sku=\".NETFramework,Version=v4.6.1\" />");
-            sb.AppendLine("  </startup>");
             sb.AppendLine("  <appSettings>");
             sb.AppendLine("    <add key=\"SSHserver\" value=\"10.0.0.1\" />");
             sb.AppendLine("    <add key=\"Port\" value=\"42022\" />");
             sb.AppendLine("    <add key=\"User\" value=\"root\" />");
-            sb.AppendLine("    <add key=\"Pass\" value=\"secret-pass\" />");
+            sb.AppendLine("    <add key=\"Pass\" value=\"\" />");
             sb.AppendLine("  </appSettings>");
             sb.AppendLine("</configuration>");
-            File.WriteAllText(String.Concat(Application.ExecutablePath, ".config"), sb.ToString());
+            File.WriteAllText(ConfigFilePath, sb.ToString());
         }
 
         public bool ValidateIPv4(string ipString)
@@ -148,15 +188,14 @@ namespace IP2GeoLocation
             return sortedIPs;
         }
 
-        public IpInfo GetIpInfo(string ip)
+        public async Task<IpInfo> GetIpInfoAsync(string ip)
         {
             IpInfo ipInfo = new IpInfo();
             try
             {
-                WebClient webClient = new WebClient() { Encoding = Encoding.UTF8 };
-                string info = webClient.DownloadString("http://ipinfo.io/" + ip);
-                ipInfo = JsonConvert.DeserializeObject<IpInfo>(info);
-                
+                string info = await httpClient.GetStringAsync("http://ipinfo.io/" + ip);
+                ipInfo = JsonSerializer.Deserialize<IpInfo>(info);
+
                 // Insert full country name
                 RegionInfo myRI1 = new RegionInfo(ipInfo.Country);
                 ipInfo.Country = myRI1.EnglishName;
@@ -171,28 +210,28 @@ namespace IP2GeoLocation
         public class IpInfo
         {
 
-            [JsonProperty("ip")]
+            [JsonPropertyName("ip")]
             public string IP { get; set; }
 
-            [JsonProperty("hostname")]
+            [JsonPropertyName("hostname")]
             public string Hostname { get; set; } = "N/A";
 
-            [JsonProperty("city")]
+            [JsonPropertyName("city")]
             public string City { get; set; } = "N/A";
 
-            [JsonProperty("region")]
+            [JsonPropertyName("region")]
             public string Region { get; set; } = "N/A";
 
-            [JsonProperty("country")]
+            [JsonPropertyName("country")]
             public string Country { get; set; } = "N/A";
 
-            [JsonProperty("loc")]
+            [JsonPropertyName("loc")]
             public string Loc { get; set; } = "N/A";
 
-            [JsonProperty("org")]
+            [JsonPropertyName("org")]
             public string Org { get; set; } = "N/A";
 
-            [JsonProperty("postal")]
+            [JsonPropertyName("postal")]
             public string Postal { get; set; } = "N/A";
         }
 

@@ -1,5 +1,4 @@
 ﻿using System;
-using System.Diagnostics;
 using System.Reflection;
 using System.Windows.Forms;
 
@@ -14,18 +13,19 @@ namespace IP2GeoLocation
             this.labelProductName.Text = AssemblyProduct;
             this.labelVersion.Text = String.Format("Version {0}", AssemblyVersion);
             this.labelCopyright.Text = AssemblyCopyright;
-            this.labelDate.Text = Assembly.GetExecutingAssembly().GetLinkerTime().ToString();
+            this.labelDate.Text = Program.GetLinkerTime().ToString();
             //this.labelCompanyName.Text = AssemblyCompany;
             //this.textBoxDescription.Text = AssemblyDescription;
-            FileVersionInfo entityFrameworkDLL = FileVersionInfo.GetVersionInfo(Application.StartupPath + @"\EntityFramework.dll");
-            FileVersionInfo gMapNETCoreDLL = FileVersionInfo.GetVersionInfo(Application.StartupPath + @"\GMap.NET.Core.dll");
-            FileVersionInfo newtonsoftJsonDLL = FileVersionInfo.GetVersionInfo(Application.StartupPath + @"\Newtonsoft.Json.dll");
-            FileVersionInfo renciSshNetDLL = FileVersionInfo.GetVersionInfo(Application.StartupPath + @"\Renci.SshNet.dll");
             this.textBoxDescription.Clear();
-            this.textBoxDescription.AppendText(entityFrameworkDLL.InternalName + " v" + entityFrameworkDLL.FileVersion + Environment.NewLine);
-            this.textBoxDescription.AppendText(gMapNETCoreDLL.InternalName + " v" + gMapNETCoreDLL.FileVersion + Environment.NewLine);
-            this.textBoxDescription.AppendText(newtonsoftJsonDLL.InternalName + " v" + newtonsoftJsonDLL.FileVersion + Environment.NewLine);
-            this.textBoxDescription.AppendText(renciSshNetDLL.InternalName + " v" + renciSshNetDLL.FileVersion + Environment.NewLine);
+            var assemblies = new[]
+            {
+                typeof(GMap.NET.MapProviders.GoogleMapProvider).Assembly,
+                typeof(Renci.SshNet.SshClient).Assembly
+            };
+            foreach (Assembly assembly in assemblies)
+            {
+                this.textBoxDescription.AppendText(assembly.GetName().Name + " v" + assembly.GetName().Version + Environment.NewLine);
+            }
         }
 
         #region Assembly Attribute Accessors
@@ -43,7 +43,7 @@ namespace IP2GeoLocation
                         return titleAttribute.Title;
                     }
                 }
-                return System.IO.Path.GetFileNameWithoutExtension(Assembly.GetExecutingAssembly().CodeBase);
+                return Assembly.GetExecutingAssembly().GetName().Name;
             }
         }
 
